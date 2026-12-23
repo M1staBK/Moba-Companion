@@ -63,7 +63,8 @@ data class HeroBuildItem(
 data class HeroBuildGuide(
     val title: String,
     val laneRole: String,
-    val proWinRatePct: Double,
+    /** Null for player-written guides, which have no measured win rate. */
+    val proWinRatePct: Double?,
     val emblemSet: String,
     val battleSpell: String,
     val skillPriority: String,

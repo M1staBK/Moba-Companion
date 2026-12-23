@@ -394,13 +394,16 @@ private fun BuildGuideCard(guide: HeroBuildGuide) {
                     color = palette.ink
                 )
                 Text(
-                    text = "%.1f%% WR".format(guide.proWinRatePct),
+                    text = guide.proWinRatePct?.let { "%.1f%% WR".format(it) }.orEmpty(),
                     style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                     color = RarityUncommon
                 )
             }
             Text(
-                text = "Emblem: ${guide.emblemSet}  •  Spell: ${guide.battleSpell}",
+                text = listOfNotNull(
+                    guide.emblemSet.takeIf { it.isNotBlank() }?.let { "Emblem: $it" },
+                    guide.battleSpell.takeIf { it.isNotBlank() }?.let { "Spell: $it" }
+                ).joinToString("  •  "),
                 style = MaterialTheme.typography.labelSmall,
                 color = palette.accentPrimary
             )

@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,9 +43,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import com.example.data.sync.OfflinePack
 import com.example.model.AcademyCatalogEntry
 import com.example.model.HeroBuildGuide
 import com.example.model.LoadState
@@ -70,6 +75,7 @@ internal fun GuideTab(
             SectionCard(GuideSection.BUILDS, "Hero + items", Icons.Default.Shield, section, Modifier.weight(1f), onSelectSection)
             SectionCard(GuideSection.SKILLS, "Combos & usage", Icons.Default.Bolt, section, Modifier.weight(1f), onSelectSection)
         }
+        OfflineProgress()
         Box(Modifier.weight(1f)) {
             when (section) {
                 GuideSection.EQUIPMENT -> EquipmentList(state, onLoadAcademyCatalog, onButtonClickSfx)
@@ -78,6 +84,22 @@ internal fun GuideTab(
             }
         }
     }
+}
+
+/** Shows how far the offline download has got, only while it is running. */
+@Composable
+private fun OfflineProgress() {
+    val context = LocalContext.current
+    val work = remember { WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(OfflinePack.NAME) }
+    val infos by work.collectAsState(initial = emptyList())
+    val running = infos.firstOrNull { it.state == WorkInfo.State.RUNNING } ?: return
+    val total = running.progress.getInt(OfflinePack.TOTAL, 0)
+    if (total == 0) return
+    Text(
+        "Saving for offline: ${running.progress.getInt(OfflinePack.DONE, 0)} of $total heroes",
+        style = MaterialTheme.typography.labelSmall,
+        color = CollectorTheme.colors.muted
+    )
 }
 
 @Composable
@@ -209,6 +231,7 @@ private fun BuildRow(
 ) {
     val palette = CollectorTheme.colors
     val guide = build?.data?.firstOrNull()
+    val core = build?.data?.firstOrNull { it.proWinRatePct != null }
     Surface(
         color = palette.cardSurface,
         shape = RoundedCornerShape(18.dp),
@@ -221,12 +244,12 @@ private fun BuildRow(
                 Column(Modifier.weight(1f)) {
                     Text(hero.heroName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = palette.ink)
                     Text(
-                        guide?.let { "${it.laneRole} • %.1f%% win".format(it.proWinRatePct) } ?: hero.lane,
+                        guide?.laneRole ?: hero.lane,
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.muted
                     )
                 }
-                if (guide != null) {
+                if (guide != null && guide.battleSpell.isNotBlank()) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(72.dp)) {
                         GameIcon(guide.spellIconUrl, guide.battleSpell, Modifier.size(28.dp), CircleShape)
                         Text(guide.battleSpell, style = MaterialTheme.typography.labelSmall, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -246,8 +269,19 @@ private fun BuildRow(
                             }
                         }
                     }
-                    if (guide.emblemSet.isNotBlank()) {
-                        Text("Emblem: ${guide.emblemSet}", style = MaterialTheme.typography.labelSmall, color = palette.accentPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (guide.proWinRatePct == null) {
+                        Text("Player guide: ${guide.title}", style = MaterialTheme.typography.labelSmall, color = palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (core != null) {
+                        val stats = listOfNotNull(
+                            core.proWinRatePct?.let { "Ranked core: %.1f%% win".format(it) },
+                            core.emblemSet.takeIf { it.isNotBlank() }
+                        ).joinToString(" • ")
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            // With a full build above, show which three items ranked players buy most.
+                            if (core !== guide) core.items.forEach { GameIcon(it.iconUrl, it.name, Modifier.size(22.dp), CircleShape) }
+                            Text(stats, style = MaterialTheme.typography.labelSmall, color = palette.accentPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
                     }
                 }
                 build?.error != null -> Text("Couldn't load. Tap here to retry.", style = MaterialTheme.typography.labelSmall, color = palette.accentPrimary, modifier = Modifier.clickable(onClick = onRetry))

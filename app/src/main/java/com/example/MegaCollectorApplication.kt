@@ -26,6 +26,7 @@ class MegaCollectorApplication : Application(), ImageLoaderFactory {
         com.example.data.remote.RequestGates.declare("wsrv.nl", com.example.data.remote.RequestPolicy(minIntervalMs = 30L, maxInFlight = 6))
         // Daily background refresh at a fixed time of day (see DailySyncScheduler)
         runCatching { com.example.data.sync.DailySyncScheduler.schedule(this) }
+        runCatching { com.example.data.sync.OfflinePack.schedule(this) }
     }
 
     override fun newImageLoader(): ImageLoader {

@@ -62,6 +62,8 @@ class MobaMetaRepository(
 
     private val diskDir: File by lazy { File(context.applicationContext.filesDir, "meta_cache").apply { mkdirs() } }
     private val diskTtlMs = 26L * 60L * 60L * 1000L
+    /** Builds, items, combos and hero pages change rarely, so the saved copy is reused for a week. */
+    private val guideTtlMs = 7L * 24L * 60L * 60L * 1000L
 
     private fun diskFile(path: String): File =
         File(diskDir, "${path.hashCode().toUInt().toString(16)}_${path.length}.json")
@@ -154,7 +156,11 @@ class MobaMetaRepository(
             throw IllegalStateException("Nothing saved on this phone yet")
         }
         // Esports schedules change quickly; honor the upstream five-minute refresh cadence.
-        val effectiveDiskTtlMs = if (path.startsWith("/esports/")) 5L * 60L * 1000L else diskTtlMs
+        val effectiveDiskTtlMs = when {
+            path.startsWith("/esports/") -> 5L * 60L * 1000L
+            path.startsWith("/heroes/rank") -> diskTtlMs
+            else -> guideTtlMs
+        }
         if (!forceNetwork && !alwaysFresh && file.exists() &&
             System.currentTimeMillis() - file.lastModified() < effectiveDiskTtlMs
         ) {
@@ -579,6 +585,52 @@ class MobaMetaRepository(
         }
     }
 
+    private data class SpellInfo(val name: String, val icon: String)
+
+    private suspend fun loadSpells(): Map<Int, SpellInfo> =
+        getJson("/academy/spells?size=100&index=1&lang=en").records().mapNotNull { rec ->
+            val d = rec.optJSONObject("data") ?: return@mapNotNull null
+            val nested = d.optJSONObject("__data")
+            val id = d.optInt("battleskillid", -1)
+            val name = nested?.optString("skillname").orEmpty().ifBlank { d.optString("skillname") }
+            if (id <= 0 || name.isBlank()) return@mapNotNull null
+            id to SpellInfo(name, nested?.optString("skillicon").orEmpty().ifBlank { d.optString("skillicon") })
+        }.toMap()
+
+    /**
+     * The stats builds only list 3 core items. Player guides list all 6, so take the most popular
+     * complete one for this hero.
+     */
+    private suspend fun fetchPlayerGuide(id: Int, lane: String, equipment: Map<Int, EquipInfo>): HeroBuildGuide? {
+        val json = getJson("/academy/heroes/$id/recommended?size=20&index=1&order=desc&lang=en")
+        val spells = runCatching { loadSpells() }.getOrDefault(emptyMap())
+        return json.records().mapNotNull { rec ->
+            val post = rec.optJSONObject("data") ?: return@mapNotNull null
+            val guide = post.optJSONObject("data") ?: return@mapNotNull null
+            val items = guide.optJSONArray("equips").objects()
+                .map { set ->
+                    set.optJSONArray("equip_ids").ints().mapNotNull { eid ->
+                        equipment[eid]?.let { HeroBuildItem(name = it.name, category = "", iconUrl = it.icon) }
+                    }
+                }
+                .firstOrNull { it.size >= 6 } ?: return@mapNotNull null
+            val spell = spells[guide.optJSONObject("spell")?.optInt("spell_id", -1) ?: -1]
+            val title = stripMarkup(guide.optString("title")).ifBlank { "Player build" }
+            val popularity = post.optJSONObject("dynamic")?.optDouble("hot", 0.0) ?: 0.0
+            popularity to HeroBuildGuide(
+                title = title,
+                laneRole = lane,
+                proWinRatePct = null,
+                emblemSet = "",
+                battleSpell = spell?.name.orEmpty(),
+                skillPriority = "",
+                items = items.take(6),
+                comboTip = "Full 6-item build written by a player.",
+                spellIconUrl = spell?.icon.orEmpty()
+            )
+        }.maxByOrNull { it.first }?.second
+    }
+
     /** Builds for one hero's main lane, used by the Builds list (much lighter than the full detail page). */
     suspend fun fetchHeroBuilds(hero: MetaHeroStats): Result<List<HeroBuildGuide>> = runCatching {
         val id = hero.heroId.toIntOrNull() ?: throw IllegalStateException("Unknown hero")
@@ -587,8 +639,17 @@ class MobaMetaRepository(
             ?: loadProfiles(false)[id]?.lanes?.firstOrNull()
             ?: return@runCatching emptyList()
         val equipment = loadEquipment()
-        val json = getJson("/academy/heroes/$id/builds?lane=${laneParam(lane)}&rank=$rank&size=1&index=1&lang=en")
-        parseBuildGuides(json, lane, equipment, "")
+        val core = runCatching {
+            parseBuildGuides(
+                getJson("/academy/heroes/$id/builds?lane=${laneParam(lane)}&rank=$rank&size=1&index=1&lang=en"),
+                lane, equipment, ""
+            )
+        }
+        val full = runCatching { fetchPlayerGuide(id, lane, equipment) }
+        val builds = listOfNotNull(full.getOrNull()) + core.getOrDefault(emptyList())
+        // Report a failure instead of "no build" when nothing could be downloaded.
+        if (builds.isEmpty()) (core.exceptionOrNull() ?: full.exceptionOrNull())?.let { throw it }
+        builds
     }
 
     suspend fun fetchSkillCombos(heroId: String): Result<List<SkillCombo>> = runCatching {
@@ -688,6 +749,8 @@ class MobaMetaRepository(
             // ---- builds
             val skillOrder = heroData?.optString("recommendlevellabel").orEmpty()
             val guides = ArrayList<HeroBuildGuide>()
+            runCatching { fetchPlayerGuide(id, lanes.firstOrNull().orEmpty(), equipment) }.getOrNull()
+                ?.let { guides.add(it) }
             buildDs.forEach { deferred ->
                 val (lane, json) = deferred.await()
                 if (json != null) guides.addAll(parseBuildGuides(json, lane, equipment, skillOrder))
