@@ -1,5 +1,9 @@
 package com.example.ui.screens
 
+import com.example.model.MetaHeroStats
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -63,7 +67,8 @@ internal fun HeroDetailGuideDialog(
     detail: HeroMetaDetail?,
     isLoading: Boolean,
     errorMessage: String?,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onOpenGuide: (MetaHeroStats) -> Unit
 ) {
     val palette = CollectorTheme.colors
     Dialog(
@@ -155,6 +160,12 @@ internal fun HeroDetailGuideDialog(
                                 color = palette.muted
                             )
                         }
+                        Button(
+                            onClick = { onOpenGuide(hero) },
+                            contentPadding = PaddingValues(horizontal = 14.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.buttonPrimary, contentColor = onButtonColor()),
+                            modifier = Modifier.testTag("hero_open_guide")
+                        ) { Text("Guide") }
                         IconButton(onClick = onDismiss, modifier = Modifier.size(48.dp)) {
                             Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.muted)
                         }

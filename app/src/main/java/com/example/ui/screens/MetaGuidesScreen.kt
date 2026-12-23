@@ -78,9 +78,9 @@ internal enum class MetaTab(val label: String, val icon: ImageVector) {
 }
 
 internal enum class GuideSection(val label: String) {
-    EQUIPMENT("Equipments"),
     BUILDS("Builds"),
-    SKILLS("Skills")
+    SKILLS("Skills"),
+    EQUIPMENT("Equipments")
 }
 
 @Composable
@@ -100,7 +100,9 @@ fun MetaGuidesScreen(
 ) {
     val palette = CollectorTheme.colors
     var tab by rememberSaveable { mutableStateOf(MetaTab.META) }
-    var guideSection by rememberSaveable { mutableStateOf(GuideSection.EQUIPMENT) }
+    var guideSection by rememberSaveable { mutableStateOf(GuideSection.BUILDS) }
+    var buildQuery by rememberSaveable { mutableStateOf("") }
+    var skillHeroId by rememberSaveable { mutableStateOf("") }
     val openHero: (MetaHeroStats) -> Unit = { onButtonClickSfx(); onOpenHeroDetail(it) }
 
     // The header and tabs stay put; only the content of the chosen tab scrolls.
@@ -156,7 +158,15 @@ fun MetaGuidesScreen(
                             .height(44.dp)
                             .clip(RoundedCornerShape(50))
                             .background(if (selected) palette.buttonPrimary else palette.cardSurface)
-                            .clickable { onButtonClickSfx(); tab = entry }
+                            .clickable {
+                                onButtonClickSfx()
+                                // Entering the Guide always starts on the full list of builds.
+                                if (entry == MetaTab.GUIDE && tab != MetaTab.GUIDE) {
+                                    guideSection = GuideSection.BUILDS
+                                    buildQuery = ""
+                                }
+                                tab = entry
+                            }
                             .testTag("meta_tab_${entry.name.lowercase()}"),
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
@@ -183,7 +193,7 @@ fun MetaGuidesScreen(
                     onSelectRankFilter = onSelectRankFilter,
                     onRetry = onRefreshMeta,
                     onOpenHero = openHero,
-                    onOpenGuide = { section -> onButtonClickSfx(); guideSection = section; tab = MetaTab.GUIDE },
+                    onOpenGuide = { section -> onButtonClickSfx(); buildQuery = ""; guideSection = section; tab = MetaTab.GUIDE },
                     onLoadItems = { onLoadAcademyCatalog(false) },
                     onButtonClickSfx = onButtonClickSfx
                 )
@@ -191,6 +201,10 @@ fun MetaGuidesScreen(
                     state = metaState,
                     section = guideSection,
                     onSelectSection = { onButtonClickSfx(); guideSection = it },
+                    buildQuery = buildQuery,
+                    onBuildQueryChange = { buildQuery = it },
+                    skillHeroId = skillHeroId,
+                    onSelectSkillHero = { skillHeroId = it },
                     onRetryHeroes = onRefreshMeta,
                     onOpenHero = openHero,
                     onLoadAcademyCatalog = onLoadAcademyCatalog,
@@ -209,6 +223,14 @@ fun MetaGuidesScreen(
             errorMessage = metaState.detailError,
             onDismiss = {
                 onButtonClickSfx()
+                onDismissHeroDetail()
+            },
+            onOpenGuide = { hero ->
+                onButtonClickSfx()
+                buildQuery = hero.heroName
+                skillHeroId = hero.heroId
+                guideSection = GuideSection.BUILDS
+                tab = MetaTab.GUIDE
                 onDismissHeroDetail()
             }
         )

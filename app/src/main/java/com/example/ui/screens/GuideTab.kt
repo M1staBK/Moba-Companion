@@ -62,6 +62,10 @@ internal fun GuideTab(
     state: MetaGuidesUiState,
     section: GuideSection,
     onSelectSection: (GuideSection) -> Unit,
+    buildQuery: String,
+    onBuildQueryChange: (String) -> Unit,
+    skillHeroId: String,
+    onSelectSkillHero: (String) -> Unit,
     onRetryHeroes: () -> Unit,
     onOpenHero: (MetaHeroStats) -> Unit,
     onLoadAcademyCatalog: (Boolean) -> Unit,
@@ -71,16 +75,16 @@ internal fun GuideTab(
 ) {
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionCard(GuideSection.EQUIPMENT, "Items, talents, spells", Icons.Default.Backpack, section, Modifier.weight(1f), onSelectSection)
             SectionCard(GuideSection.BUILDS, "Hero + items", Icons.Default.Shield, section, Modifier.weight(1f), onSelectSection)
             SectionCard(GuideSection.SKILLS, "Combos & usage", Icons.Default.Bolt, section, Modifier.weight(1f), onSelectSection)
+            SectionCard(GuideSection.EQUIPMENT, "Items, talents, spells", Icons.Default.Backpack, section, Modifier.weight(1f), onSelectSection)
         }
         OfflineProgress()
         Box(Modifier.weight(1f)) {
             when (section) {
                 GuideSection.EQUIPMENT -> EquipmentList(state, onLoadAcademyCatalog, onButtonClickSfx)
-                GuideSection.BUILDS -> BuildList(state, onRetryHeroes, onOpenHero, onLoadHeroBuild)
-                GuideSection.SKILLS -> SkillGuide(state, onRetryHeroes, onLoadSkillCombos, onButtonClickSfx)
+                GuideSection.BUILDS -> BuildList(state, buildQuery, onBuildQueryChange, onRetryHeroes, onOpenHero, onLoadHeroBuild)
+                GuideSection.SKILLS -> SkillGuide(state, skillHeroId, onSelectSkillHero, onRetryHeroes, onLoadSkillCombos, onButtonClickSfx)
             }
         }
     }
@@ -196,17 +200,20 @@ internal fun CatalogRow(entry: AcademyCatalogEntry) {
 @Composable
 private fun BuildList(
     state: MetaGuidesUiState,
+    query: String,
+    onQueryChange: (String) -> Unit,
     onRetryHeroes: () -> Unit,
     onOpenHero: (MetaHeroStats) -> Unit,
     onLoadBuild: (MetaHeroStats, Boolean) -> Unit
 ) {
-    var query by rememberSaveable { mutableStateOf("") }
     val heroes = remember(state.heroes, query) {
         state.heroes.sortedByDescending { it.pickRatePct }
             .filter { query.isBlank() || it.heroName.contains(query, true) }
+            // An exact name goes first, so "Sun" is not buried under longer names.
+            .sortedByDescending { it.heroName.equals(query, true) }
     }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SearchField(query, { query = it }, "Search hero build...")
+        SearchField(query, onQueryChange, "Search hero build...")
         if (state.heroes.isEmpty()) {
             StatusBlock(state.isLoading, if (state.isLoading) "Loading heroes..." else state.errorMessage ?: "No heroes yet.", onRetryHeroes)
         } else {
@@ -297,13 +304,14 @@ private fun BuildRow(
 @Composable
 private fun SkillGuide(
     state: MetaGuidesUiState,
+    selectedId: String,
+    onSelectHero: (String) -> Unit,
     onRetryHeroes: () -> Unit,
     onLoadCombos: (String, Boolean) -> Unit,
     onButtonClickSfx: () -> Unit
 ) {
     val palette = CollectorTheme.colors
     var query by rememberSaveable { mutableStateOf("") }
-    var selectedId by rememberSaveable { mutableStateOf("") }
     val all = remember(state.heroes) { state.heroes.sortedBy { it.heroName } }
     val matches = remember(all, query) { all.filter { query.isBlank() || it.heroName.contains(query, true) } }
     val selected = all.firstOrNull { it.heroId == selectedId } ?: all.firstOrNull()
@@ -320,7 +328,7 @@ private fun SkillGuide(
                 val active = hero.heroId == selected.heroId
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.width(60.dp).clickable { onButtonClickSfx(); selectedId = hero.heroId }
+                    modifier = Modifier.width(60.dp).clickable { onButtonClickSfx(); onSelectHero(hero.heroId) }
                 ) {
                     Box(
                         Modifier.clip(CircleShape).background(if (active) palette.buttonPrimary else palette.canvas).padding(3.dp)
