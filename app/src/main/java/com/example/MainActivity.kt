@@ -576,12 +576,13 @@ fun MegaCollectorApp(
                                         MetaGuidesScreen(
                                             metaState = metaState,
                                             onSelectRankFilter = viewModel::selectMetaRankFilter,
-                                            onSelectSortMode = viewModel::selectMetaSortMode,
                                             onRefreshMeta = { viewModel.refreshMeta(force = true) },
                                             onOpenHeroDetail = viewModel::openMetaHeroDetail,
                                             onDismissHeroDetail = viewModel::dismissMetaHeroDetail,
                                             onLoadAcademyCatalog = viewModel::loadAcademyCatalog,
                                             onLoadEsports = viewModel::loadEsports,
+                                            onLoadHeroBuild = viewModel::loadHeroBuild,
+                                            onLoadSkillCombos = viewModel::loadSkillCombos,
                                             onOpenSettings = {},
                                             onButtonClickSfx = viewModel::playClick
                                         )

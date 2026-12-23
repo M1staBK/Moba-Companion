@@ -30,7 +30,7 @@ import com.example.model.DiamondExchangeOption
 import com.example.model.MegaPackConfig
 import com.example.model.MetaHeroStats
 import com.example.model.MetaRankFilter
-import com.example.model.MetaSortMode
+import com.example.model.LoadState
 import com.example.model.MlbbCollectionTier
 import com.example.model.OwnedCard
 import com.example.model.P2PTradeListing
@@ -43,6 +43,7 @@ import com.example.model.SkinCatalogItem
 import com.example.model.SkinRarity
 import com.example.model.TradeListing
 import com.example.ui.screens.MetaGuidesUiState
+import com.example.ui.screens.buildKey
 import com.example.ui.components.PackMeshTextureCache
 import com.example.ui.components.buildMlbbCardImageRequest
 import com.example.ui.components.buildMlbbDiskWarmRequest
@@ -1368,8 +1369,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         refreshMeta(force = false)
     }
 
-    fun selectMetaSortMode(mode: MetaSortMode) {
-        _metaState.update { it.copy(sortMode = mode) }
+    fun loadHeroBuild(hero: MetaHeroStats, retry: Boolean = false) {
+        val key = hero.buildKey
+        val current = _metaState.value.heroBuilds[key]
+        if (current != null && (current.isLoading || current.data != null || !retry)) return
+        _metaState.update { it.copy(heroBuilds = it.heroBuilds + (key to LoadState(isLoading = true))) }
+        viewModelScope.launch {
+            val result = roneRepository.fetchHeroBuilds(hero)
+            val state = LoadState(
+                data = result.getOrNull(),
+                error = result.exceptionOrNull()?.let { it.localizedMessage ?: "Could not load this build." }
+            )
+            _metaState.update { it.copy(heroBuilds = it.heroBuilds + (key to state)) }
+        }
+    }
+
+    fun loadSkillCombos(heroId: String, retry: Boolean = false) {
+        val current = _metaState.value.skillCombos[heroId]
+        if (current != null && (current.isLoading || current.data != null || !retry)) return
+        _metaState.update { it.copy(skillCombos = it.skillCombos + (heroId to LoadState(isLoading = true))) }
+        viewModelScope.launch {
+            val result = roneRepository.fetchSkillCombos(heroId)
+            val state = LoadState(
+                data = result.getOrNull(),
+                error = result.exceptionOrNull()?.let { it.localizedMessage ?: "Could not load combos." }
+            )
+            _metaState.update { it.copy(skillCombos = it.skillCombos + (heroId to state)) }
+        }
     }
 
     fun openMetaHeroDetail(hero: MetaHeroStats) {

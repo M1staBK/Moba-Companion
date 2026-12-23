@@ -16,10 +16,13 @@ import com.example.model.MetaHeroStats
 import com.example.model.MetaRankFilter
 import com.example.model.MetaTierGrade
 import com.example.model.SkinCatalogItem
+import com.example.model.SkillCombo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.ResponseBody
@@ -251,8 +254,10 @@ class MobaMetaRepository(
         return map
     }
 
-    private suspend fun loadEquipment(): Map<Int, EquipInfo> {
-        equipmentCache?.let { if (fresh(it.atMs)) return it.value }
+    private val equipmentLock = Mutex()
+
+    private suspend fun loadEquipment(): Map<Int, EquipInfo> = equipmentLock.withLock {
+        equipmentCache?.let { if (fresh(it.atMs)) return@withLock it.value }
         val json = getJson("/academy/equipment?size=400&index=1&lang=en")
         val map = HashMap<Int, EquipInfo>()
         for (rec in json.records()) {
@@ -262,7 +267,7 @@ class MobaMetaRepository(
             if (id > 0 && name.isNotBlank()) map[id] = EquipInfo(id, name, d.optString("equipicon"))
         }
         equipmentCache = Timed(System.currentTimeMillis(), map)
-        return map
+        map
     }
 
     // ---------------------------------------------------------------- rank
@@ -537,6 +542,70 @@ class MobaMetaRepository(
     private fun stripMarkup(text: String): String =
         text.replace(Regex("<[^>]*>"), "").replace(Regex("\\s+"), " ").trim()
 
+    private fun parseBuildGuides(
+        json: JSONObject,
+        lane: String,
+        equipment: Map<Int, EquipInfo>,
+        skillOrder: String
+    ): List<HeroBuildGuide> {
+        val builds = json.records().firstOrNull()?.optJSONObject("data")?.optJSONArray("build").objects()
+            .sortedByDescending { it.optDouble("build_pick_rate", 0.0) }
+            .take(2)
+        return builds.mapIndexedNotNull { index, b ->
+            val items = b.optJSONArray("equipid").ints().mapNotNull { eid ->
+                equipment[eid]?.let { HeroBuildItem(name = it.name, category = "", iconUrl = it.icon) }
+            }
+            if (items.isEmpty()) return@mapIndexedNotNull null
+            val emblemData = b.optJSONObject("emblem")?.optJSONObject("data")
+            val emblemName = emblemData?.optString("emblemname").orEmpty()
+            val emblemAttr = emblemData?.optJSONObject("emblemattr")?.optString("emblemattr").orEmpty()
+                .lines().firstOrNull { it.isNotBlank() }.orEmpty()
+            val spell = b.optJSONObject("battleskill")?.optJSONObject("data")?.optJSONObject("__data")
+            val pickShare = b.optDouble("build_pick_rate", 0.0) * 100.0
+            HeroBuildGuide(
+                title = if (index == 0) "Most played build" else "Alternative build",
+                laneRole = lane,
+                proWinRatePct = b.optDouble("build_win_rate", 0.0) * 100.0,
+                emblemSet = listOf(emblemName, emblemAttr).filter { it.isNotBlank() }.joinToString(" "),
+                battleSpell = spell?.optString("skillname").orEmpty().ifBlank { "n/a" },
+                skillPriority = skillOrder,
+                items = items,
+                comboTip = buildString {
+                    append("Played in %.1f%% of this hero's %s games.".format(pickShare, lane))
+                    if (skillOrder.isNotBlank()) append(" Suggested skill order: $skillOrder.")
+                },
+                spellIconUrl = spell?.optString("skillicon").orEmpty()
+            )
+        }
+    }
+
+    /** Builds for one hero's main lane, used by the Builds list (much lighter than the full detail page). */
+    suspend fun fetchHeroBuilds(hero: MetaHeroStats): Result<List<HeroBuildGuide>> = runCatching {
+        val id = hero.heroId.toIntOrNull() ?: throw IllegalStateException("Unknown hero")
+        val rank = MetaRankFilter.entries.firstOrNull { it.label == hero.rankTier }?.apiParam ?: "all"
+        val lane = hero.lane.split(" / ").firstOrNull { it.isNotBlank() }
+            ?: loadProfiles(false)[id]?.lanes?.firstOrNull()
+            ?: return@runCatching emptyList()
+        val equipment = loadEquipment()
+        val json = getJson("/academy/heroes/$id/builds?lane=${laneParam(lane)}&rank=$rank&size=1&index=1&lang=en")
+        parseBuildGuides(json, lane, equipment, "")
+    }
+
+    suspend fun fetchSkillCombos(heroId: String): Result<List<SkillCombo>> = runCatching {
+        val id = heroId.toIntOrNull() ?: throw IllegalStateException("Unknown hero")
+        getJson("/heroes/$id/skill-combos?size=20&index=1&lang=en").records().mapNotNull { rec ->
+            val d = rec.optJSONObject("data") ?: return@mapNotNull null
+            val icons = d.optJSONArray("skill_id").objects().mapNotNull { skill ->
+                skill.optString("skillicon")
+                    .ifBlank { skill.optJSONObject("data")?.optString("skillicon").orEmpty() }
+                    .takeIf { it.isNotBlank() }
+            }
+            val description = stripMarkup(d.optString("desc"))
+            if (icons.isEmpty() && description.isBlank()) return@mapNotNull null
+            SkillCombo(d.optString("title").ifBlank { "Combo" }, description, icons)
+        }
+    }
+
     suspend fun fetchHeroMetaDetail(
         hero: MetaHeroStats,
         @Suppress("UNUSED_PARAMETER") catalog: List<SkinCatalogItem>
@@ -621,39 +690,7 @@ class MobaMetaRepository(
             val guides = ArrayList<HeroBuildGuide>()
             buildDs.forEach { deferred ->
                 val (lane, json) = deferred.await()
-                val buildData = json?.records()?.firstOrNull()?.optJSONObject("data")
-                val builds = buildData?.optJSONArray("build").objects()
-                    .sortedByDescending { it.optDouble("build_pick_rate", 0.0) }
-                    .take(2)
-                builds.forEachIndexed { index, b ->
-                    val itemIds = b.optJSONArray("equipid").ints()
-                    val items = itemIds.mapNotNull { eid ->
-                        equipment[eid]?.let { HeroBuildItem(name = it.name, category = "", iconUrl = it.icon) }
-                    }
-                    if (items.isEmpty()) return@forEachIndexed
-                    val emblemData = b.optJSONObject("emblem")?.optJSONObject("data")
-                    val emblemName = emblemData?.optString("emblemname").orEmpty()
-                    val emblemAttr = emblemData?.optJSONObject("emblemattr")?.optString("emblemattr").orEmpty()
-                        .lines().firstOrNull { it.isNotBlank() }.orEmpty()
-                    val spell = b.optJSONObject("battleskill")?.optJSONObject("data")
-                        ?.optJSONObject("__data")?.optString("skillname").orEmpty()
-                    val pickShare = b.optDouble("build_pick_rate", 0.0) * 100.0
-                    guides.add(
-                        HeroBuildGuide(
-                            title = if (index == 0) "Most played build" else "Alternative build",
-                            laneRole = lane,
-                            proWinRatePct = b.optDouble("build_win_rate", 0.0) * 100.0,
-                            emblemSet = listOf(emblemName, emblemAttr).filter { it.isNotBlank() }.joinToString(" "),
-                            battleSpell = spell.ifBlank { "n/a" },
-                            skillPriority = skillOrder,
-                            items = items,
-                            comboTip = buildString {
-                                append("Played in %.1f%% of this hero's %s games.".format(pickShare, lane))
-                                if (skillOrder.isNotBlank()) append(" Suggested skill order: $skillOrder.")
-                            }
-                        )
-                    )
-                }
+                if (json != null) guides.addAll(parseBuildGuides(json, lane, equipment, skillOrder))
             }
 
             // ---- counter build (rule based) with icons from the equipment list

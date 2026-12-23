@@ -1,11 +1,5 @@
 package com.example.model
 
-enum class MetaSortMode(val label: String) {
-    TIER_LIST("Tier List"),
-    TOP_PICKS("Top Picks"),
-    TOP_BANS("Top Bans")
-}
-
 enum class MetaRankFilter(val label: String, val apiParam: String) {
     ALL("All Ranks", "all"),
     EPIC("Epic", "epic"),
@@ -74,7 +68,22 @@ data class HeroBuildGuide(
     val battleSpell: String,
     val skillPriority: String,
     val items: List<HeroBuildItem>,
-    val comboTip: String
+    val comboTip: String,
+    val spellIconUrl: String = ""
+)
+
+/** A named skill sequence for one hero: which skills to press, in order, and when. */
+data class SkillCombo(
+    val title: String,
+    val description: String,
+    val skillIcons: List<String>
+)
+
+/** Loading state for data that is fetched one hero at a time. */
+data class LoadState<T>(
+    val isLoading: Boolean = false,
+    val data: T? = null,
+    val error: String? = null
 )
 
 data class CounterBuildItem(

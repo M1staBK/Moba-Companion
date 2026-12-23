@@ -18,3 +18,9 @@ Independent Rone Arena API. No Monkeyplay scraping or proprietary Monkeyplay ass
 
 IMPORTANT
 This is a source-project update, not a verified APK. The original ZIP has no Gradle wrapper and this environment did not have Gradle/Android SDK available, so a full Android build could not be executed here. Open the project in Android Studio, sync Gradle, then build/install. Keep your own Firebase configuration and signing credentials.
+
+META SCREEN REDESIGN
+- Meta tab is split into Esport, Meta and Guide.
+- Guide has Equipments (items, talents, spells), Builds (hero with 6 items and spell) and Skills (combos from /api/heroes/{id}/skill-combos).
+- Heroes can be filtered by rank, role and lane; search also finds items.
+- Not compiled here (no Android SDK); build with Android Studio or the GitHub workflow.
