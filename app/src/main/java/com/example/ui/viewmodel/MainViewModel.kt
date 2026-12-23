@@ -1295,6 +1295,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val metaState: StateFlow<MetaGuidesUiState> = _metaState.asStateFlow()
     private var metaLoadedOnce = false
 
+    fun loadAcademyCatalog(forceRefresh: Boolean = false) {
+        val current = _metaState.value
+        if (current.isLoadingAcademy) return
+        if (!forceRefresh && current.academyEntries.isNotEmpty()) return
+        _metaState.update { it.copy(isLoadingAcademy = true, academyError = null) }
+        viewModelScope.launch {
+            roneRepository.fetchAcademyCatalog(forceRefresh)
+                .onSuccess { entries -> _metaState.update { it.copy(isLoadingAcademy = false, academyEntries = entries, academyError = null) } }
+                .onFailure { err -> _metaState.update { it.copy(isLoadingAcademy = false, academyError = err.localizedMessage ?: "Could not load the academy catalog.") } }
+        }
+    }
+
+    fun loadEsports(league: String, forceRefresh: Boolean = false) {
+        val current = _metaState.value
+        if (current.isLoadingEsports) return
+        if (!forceRefresh && current.esportsOverview?.league == league.uppercase()) return
+        _metaState.update { it.copy(isLoadingEsports = true, esportsError = null) }
+        viewModelScope.launch {
+            roneRepository.fetchEsportsOverview(league, forceRefresh)
+                .onSuccess { overview -> _metaState.update { it.copy(isLoadingEsports = false, esportsOverview = overview, esportsError = null) } }
+                .onFailure { err -> _metaState.update { it.copy(isLoadingEsports = false, esportsError = err.localizedMessage ?: "Could not load league data.") } }
+        }
+    }
+
     fun loadMetaIfNeeded() {
         if (!metaLoadedOnce) refreshMeta(force = false)
     }

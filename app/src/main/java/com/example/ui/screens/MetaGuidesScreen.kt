@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.example.model.AcademyCatalogEntry
+import com.example.model.EsportsOverview
 import com.example.model.CounterBuildPlan
 import com.example.model.HeroBuildGuide
 import com.example.model.HeroCounterMatchup
@@ -94,6 +96,12 @@ data class MetaGuidesUiState(
     val rankFilter: MetaRankFilter = MetaRankFilter.MYTHIC,
     val sortMode: MetaSortMode = MetaSortMode.TIER_LIST,
     val heroes: List<MetaHeroStats> = emptyList(),
+    val academyEntries: List<AcademyCatalogEntry> = emptyList(),
+    val isLoadingAcademy: Boolean = false,
+    val academyError: String? = null,
+    val esportsOverview: EsportsOverview? = null,
+    val isLoadingEsports: Boolean = false,
+    val esportsError: String? = null,
     val isLoadingDetail: Boolean = false,
     val selectedHeroDetail: HeroMetaDetail? = null,
     val detailError: String? = null
@@ -107,6 +115,8 @@ fun MetaGuidesScreen(
     onRefreshMeta: () -> Unit,
     onOpenHeroDetail: (MetaHeroStats) -> Unit,
     onDismissHeroDetail: () -> Unit,
+    onLoadAcademyCatalog: (Boolean) -> Unit,
+    onLoadEsports: (String, Boolean) -> Unit,
     onOpenSettings: () -> Unit = {},
     onButtonClickSfx: () -> Unit,
     modifier: Modifier = Modifier
@@ -331,6 +341,27 @@ fun MetaGuidesScreen(
                 }
             }
 
+            item(key = "academy_catalog") {
+                AcademyCatalogSection(
+                    entries = metaState.academyEntries,
+                    isLoading = metaState.isLoadingAcademy,
+                    error = metaState.academyError,
+                    onRefresh = { onLoadAcademyCatalog(true) },
+                    onLoad = { onLoadAcademyCatalog(false) },
+                    onButtonClickSfx = onButtonClickSfx
+                )
+            }
+
+            item(key = "esports_hub") {
+                EsportsHubSection(
+                    overview = metaState.esportsOverview,
+                    isLoading = metaState.isLoadingEsports,
+                    error = metaState.esportsError,
+                    onLoad = onLoadEsports,
+                    onButtonClickSfx = onButtonClickSfx
+                )
+            }
+
             // Loading / Error / Empty / Data states
             when {
                 metaState.isLoading && metaState.heroes.isEmpty() -> {
@@ -490,6 +521,180 @@ fun MetaGuidesScreen(
                 onDismissHeroDetail()
             }
         )
+    }
+}
+
+@Composable
+private fun EsportsHubSection(
+    overview: EsportsOverview?,
+    isLoading: Boolean,
+    error: String?,
+    onLoad: (String, Boolean) -> Unit,
+    onButtonClickSfx: () -> Unit
+) {
+    val palette = CollectorTheme.colors
+    var league by remember { mutableStateOf("id") }
+    val leagues = listOf("id" to "MPL ID", "ph" to "MPL PH", "my" to "MPL MY", "kh" to "MPL KH")
+    val current = overview?.takeIf { it.league.equals(league, true) }
+    Surface(
+        color = palette.cardSurface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, palette.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("PRO ESPORTS HUB", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = palette.accentPrimary)
+                Text("League schedules and official standings", style = MaterialTheme.typography.labelSmall, color = palette.muted)
+            }
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(leagues) { (code, label) ->
+                    FilterChip(
+                        selected = league == code,
+                        onClick = { onButtonClickSfx(); league = code; if (overview?.league != code.uppercase()) onLoad(code, false) },
+                        label = { Text(label) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = DeepCobalt, selectedLabelColor = Color.White, containerColor = palette.frostSurface, labelColor = palette.ink)
+                    )
+                }
+            }
+            if (current == null && isLoading) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                    Text("Loading ${leagues.firstOrNull { it.first == league }?.second ?: "league"}…", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                }
+            } else if (current == null) {
+                Text(error ?: "Load published league data.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { onButtonClickSfx(); onLoad(league, true) }) { Text("Load league data") }
+            } else {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("${current.standings.size} teams · ${current.matches.size} matches", color = palette.muted, style = MaterialTheme.typography.labelSmall)
+                    Text("Refresh", color = palette.accentPrimary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clickable { onButtonClickSfx(); onLoad(league, true) }.padding(6.dp))
+                }
+                if (current.standings.isNotEmpty()) {
+                    Text("STANDINGS", color = palette.accentPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    current.standings.take(10).forEach { row ->
+                        Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.frostSurface).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("${row.rank}.", color = palette.accentPrimary, fontWeight = FontWeight.Bold, modifier = Modifier.width(28.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(row.teamName, color = palette.ink, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
+                                Text("${row.wins}W–${row.losses}L · ${row.gamesWon}–${row.gamesLost} games", color = palette.muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                            Text("${row.matchPoints} pts", color = palette.accentPrimary, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
+                        }
+                    }
+                }
+                if (current.matches.isNotEmpty()) {
+                    Text("MATCH SCHEDULE", color = palette.accentPrimary, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
+                    current.matches.take(8).forEach { match ->
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(palette.frostSurface).padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(match.dateLabel, color = palette.muted, style = MaterialTheme.typography.labelSmall)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                Text(match.team1, color = palette.ink, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f))
+                                Text(if (match.score1 != null && match.score2 != null) "${match.score1} : ${match.score2}" else "VS", color = palette.accentPrimary, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black), modifier = Modifier.padding(horizontal = 8.dp))
+                                Text(match.team2, color = palette.ink, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), modifier = Modifier.weight(1f), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+                            }
+                            Text("${match.localTime.ifBlank { match.startAt }} · BO${match.bestOf} · ${match.status.replaceFirstChar { it.uppercase() }}${if (match.round.isNotBlank()) " · ${match.round}" else ""}", color = palette.muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                Text("Source: Rone Arena · public league data · may be delayed", color = palette.muted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AcademyCatalogSection(
+    entries: List<AcademyCatalogEntry>,
+    isLoading: Boolean,
+    error: String?,
+    onRefresh: () -> Unit,
+    onLoad: () -> Unit,
+    onButtonClickSfx: () -> Unit
+) {
+    val palette = CollectorTheme.colors
+    var selectedCategory by remember { mutableStateOf("Items") }
+    var search by remember { mutableStateOf("") }
+    val categories = listOf("Items", "Emblem Talent", "Battle Spell")
+    val filtered = remember(entries, selectedCategory, search) {
+        entries.filter { entry ->
+            val categoryMatch = when (selectedCategory) {
+                "Items" -> entry.category != "Emblem Talent" && entry.category != "Battle Spell"
+                else -> entry.category == selectedCategory
+            }
+            categoryMatch && (search.isBlank() || entry.name.contains(search, true) ||
+                entry.subtitle.contains(search, true) || entry.description.contains(search, true))
+        }
+    }
+    Surface(
+        color = palette.cardSurface,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, palette.border),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("MLBB ACADEMY", style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Black), color = palette.accentPrimary)
+                    Text("Items, emblem talents and battle spells", style = MaterialTheme.typography.labelSmall, color = palette.muted)
+                }
+                Text(if (entries.isNotEmpty()) "${entries.size} entries" else "Independent API", style = MaterialTheme.typography.labelSmall, color = palette.muted)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                categories.forEach { category ->
+                    FilterChip(
+                        selected = selectedCategory == category,
+                        onClick = { onButtonClickSfx(); selectedCategory = category; if (entries.isEmpty() && !isLoading) onLoad() },
+                        label = { Text(if (category == "Emblem Talent") "Talents" else category, maxLines = 1) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = DeepCobalt, selectedLabelColor = Color.White, containerColor = palette.frostSurface, labelColor = palette.ink)
+                    )
+                }
+            }
+            if (entries.isEmpty() && isLoading) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Text("Loading game reference data…", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                }
+            } else if (entries.isEmpty()) {
+                Text(error ?: "Load the independent game-data catalog.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                Button(onClick = { onButtonClickSfx(); onLoad() }) { Text("Load Academy") }
+            } else {
+                OutlinedTextField(
+                    value = search, onValueChange = { search = it }, singleLine = true,
+                    placeholder = { Text("Search ${selectedCategory.lowercase()}…") },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = OutlinedTextFieldDefaults.colors(focusedTextColor = palette.ink, unfocusedTextColor = palette.ink, focusedBorderColor = palette.accentPrimary, unfocusedBorderColor = palette.border)
+                )
+                if (filtered.isEmpty()) {
+                    Text("No matching entries.", color = palette.muted, style = MaterialTheme.typography.bodySmall)
+                } else {
+                    LazyColumn(Modifier.heightIn(max = 320.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        items(filtered, key = { "${it.category}_${it.id}" }) { entry ->
+                            Row(
+                                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(palette.frostSurface).padding(9.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (entry.iconUrl.isNotBlank()) {
+                                    AsyncImage(model = rememberMlbbSquareImageRequest(entry.iconUrl), contentDescription = entry.name, contentScale = ContentScale.Fit, modifier = Modifier.size(42.dp).clip(RoundedCornerShape(9.dp)))
+                                } else {
+                                    Box(Modifier.size(42.dp).clip(RoundedCornerShape(9.dp)).background(palette.cardSurface), contentAlignment = Alignment.Center) { Text(entry.name.take(1), color = palette.accentPrimary, fontWeight = FontWeight.Bold) }
+                                }
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(entry.name, color = palette.ink, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    if (entry.subtitle.isNotBlank()) Text(entry.subtitle, color = palette.accentPrimary, style = MaterialTheme.typography.labelSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    if (entry.description.isNotBlank()) Text(entry.description, color = palette.muted, style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Source: Rone Arena public API", color = palette.muted, style = MaterialTheme.typography.labelSmall)
+                    Text("Refresh", color = palette.accentPrimary, style = MaterialTheme.typography.labelMedium, modifier = Modifier.clickable { onButtonClickSfx(); onRefresh() }.padding(6.dp))
+                }
+            }
+        }
     }
 }
 

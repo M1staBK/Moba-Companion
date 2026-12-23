@@ -1,0 +1,20 @@
+MOBA COMPANION 1.0.49 — META + ESPORTS UPDATE
+
+WHAT WAS ALREADY IN YOUR PROJECT
+- Hero win/pick/ban statistics with rank filters and tier sorting.
+- Hero detail with strong-against, weak-against, synergy, build-guide and skill information.
+- Academy catalog for equipment, emblem talents and battle spells.
+- Disk caching, mirror fallback and stale-cache fallback.
+
+WHAT THIS UPDATE ADDS
+- A Pro Esports Hub at the bottom of the existing Meta screen.
+- MPL ID / PH / MY / KH selectors.
+- League standings with rank, team, match wins/losses, points and game wins/losses.
+- League schedules with day, teams, start time, best-of length, status, round and scores when published.
+- A five-minute cache freshness period for esports endpoints, while retaining stale data as an offline fallback.
+
+DATA SOURCE
+Independent Rone Arena API. No Monkeyplay scraping or proprietary Monkeyplay assets/code/database are included.
+
+IMPORTANT
+This is a source-project update, not a verified APK. The original ZIP has no Gradle wrapper and this environment did not have Gradle/Android SDK available, so a full Android build could not be executed here. Open the project in Android Studio, sync Gradle, then build/install. Keep your own Firebase configuration and signing credentials.

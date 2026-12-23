@@ -102,3 +102,49 @@ data class HeroMetaDetail(
     /** Moonton's own matchup notes (strong / weak / assist descriptions). */
     val officialNotes: List<Pair<String, String>> = emptyList()
 )
+
+
+/** Catalog data supplied by the independent Rone Arena public API. */
+data class AcademyCatalogEntry(
+    val id: String,
+    val name: String,
+    val category: String,
+    val iconUrl: String = "",
+    val subtitle: String = "",
+    val description: String = ""
+)
+
+
+/** Live professional-league information from the independent Rone Arena API. */
+data class EsportsMatch(
+    val league: String,
+    val dateLabel: String,
+    val startAt: String,
+    val localTime: String,
+    val team1: String,
+    val team2: String,
+    val score1: Int? = null,
+    val score2: Int? = null,
+    val bestOf: Int = 3,
+    val status: String = "scheduled",
+    val round: String = ""
+)
+
+data class EsportsStanding(
+    val rank: Int,
+    val teamName: String,
+    val fullName: String,
+    val matchPoints: Int,
+    val wins: Int,
+    val losses: Int,
+    val netGameWins: Int,
+    val gamesWon: Int,
+    val gamesLost: Int
+)
+
+data class EsportsOverview(
+    val league: String,
+    val matches: List<EsportsMatch>,
+    val standings: List<EsportsStanding>,
+    val fetchedAt: Long = System.currentTimeMillis()
+)

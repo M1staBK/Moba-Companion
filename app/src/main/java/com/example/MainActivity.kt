@@ -568,7 +568,11 @@ fun MegaCollectorApp(
 
                                     CollectorTab.META -> {
                                         val metaState by viewModel.metaState.collectAsStateWithLifecycle()
-                                        LaunchedEffect(Unit) { viewModel.loadMetaIfNeeded() }
+                                        LaunchedEffect(Unit) {
+                                            viewModel.loadMetaIfNeeded()
+                                            viewModel.loadAcademyCatalog(forceRefresh = false)
+                                            viewModel.loadEsports("id", forceRefresh = false)
+                                        }
                                         MetaGuidesScreen(
                                             metaState = metaState,
                                             onSelectRankFilter = viewModel::selectMetaRankFilter,
@@ -576,6 +580,8 @@ fun MegaCollectorApp(
                                             onRefreshMeta = { viewModel.refreshMeta(force = true) },
                                             onOpenHeroDetail = viewModel::openMetaHeroDetail,
                                             onDismissHeroDetail = viewModel::dismissMetaHeroDetail,
+                                            onLoadAcademyCatalog = viewModel::loadAcademyCatalog,
+                                            onLoadEsports = viewModel::loadEsports,
                                             onOpenSettings = {},
                                             onButtonClickSfx = viewModel::playClick
                                         )

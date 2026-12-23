@@ -1,9 +1,13 @@
 package com.example.data.remote
 
 import android.content.Context
+import com.example.model.AcademyCatalogEntry
 import com.example.model.CounterBuildAdvisor
 import com.example.model.CounterBuildItem
 import com.example.model.CounterBuildPlan
+import com.example.model.EsportsMatch
+import com.example.model.EsportsOverview
+import com.example.model.EsportsStanding
 import com.example.model.HeroBuildGuide
 import com.example.model.HeroBuildItem
 import com.example.model.HeroCounterMatchup
@@ -146,8 +150,10 @@ class MobaMetaRepository(
             if (file.exists()) runCatching { return@withContext JSONObject(file.readText()) }
             throw IllegalStateException("Nothing saved on this phone yet")
         }
+        // Esports schedules change quickly; honor the upstream five-minute refresh cadence.
+        val effectiveDiskTtlMs = if (path.startsWith("/esports/")) 5L * 60L * 1000L else diskTtlMs
         if (!forceNetwork && !alwaysFresh && file.exists() &&
-            System.currentTimeMillis() - file.lastModified() < diskTtlMs
+            System.currentTimeMillis() - file.lastModified() < effectiveDiskTtlMs
         ) {
             runCatching { return@withContext JSONObject(file.readText()) }
         }
@@ -360,6 +366,136 @@ class MobaMetaRepository(
         }
         if (!cacheOnly) rankCache[key] = Timed(System.currentTimeMillis(), result)
         result
+    }
+
+    // -------------------------------------------------------- academy catalog
+
+    /**
+     * Loads the official-in-game reference data exposed by the independent Rone Arena API.
+     * Each endpoint is cached by getJson(), and stale saved data remains available offline.
+     */
+    suspend fun fetchAcademyCatalog(forceRefresh: Boolean = false): Result<List<AcademyCatalogEntry>> = runCatching {
+        coroutineScope {
+            val itemsD = async { getJson("/academy/equipment/expanded?size=250&index=1&lang=en", forceNetwork = forceRefresh) }
+            val spellsD = async { getJson("/academy/spells?size=100&index=1&lang=en", forceNetwork = forceRefresh) }
+            val emblemsD = async { getJson("/academy/emblems?size=200&index=1&lang=en", forceNetwork = forceRefresh) }
+            val entries = ArrayList<AcademyCatalogEntry>()
+
+            itemsD.await().records().forEach { rec ->
+                val d = rec.optJSONObject("data") ?: return@forEach
+                val name = d.optString("equipname").trim()
+                if (name.isBlank()) return@forEach
+                val description = stripMarkup(d.optString("equipskilldesc"))
+                val stats = stripMarkup(d.optString("equiptips"))
+                entries.add(AcademyCatalogEntry(
+                    id = d.optString("equipid", rec.optString("id")),
+                    name = name,
+                    category = d.optString("equiptypename").ifBlank { "Item" },
+                    iconUrl = d.optString("equipicon"),
+                    subtitle = stats,
+                    description = description
+                ))
+            }
+
+            spellsD.await().records().forEach { rec ->
+                val d = rec.optJSONObject("data") ?: return@forEach
+                val nested = d.optJSONObject("__data")
+                val name = nested?.optString("skillname").orEmpty().ifBlank { d.optString("skillname") }.trim()
+                if (name.isBlank()) return@forEach
+                entries.add(AcademyCatalogEntry(
+                    id = d.optString("battleskillid", rec.optString("id")),
+                    name = name,
+                    category = "Battle Spell",
+                    iconUrl = nested?.optString("skillicon").orEmpty().ifBlank { d.optString("skillicon") },
+                    subtitle = d.optString("skillshortdesc"),
+                    description = stripMarkup(nested?.optString("skilldesc").orEmpty().ifBlank { d.optString("skilldesc") })
+                ))
+            }
+
+            emblemsD.await().records().forEach { rec ->
+                val d = rec.optJSONObject("data") ?: return@forEach
+                val skill = d.optJSONObject("emblemskill") ?: JSONObject()
+                val name = skill.optString("skillname").trim()
+                if (name.isBlank()) return@forEach
+                entries.add(AcademyCatalogEntry(
+                    id = d.optString("giftid", rec.optString("id")),
+                    name = name,
+                    category = "Emblem Talent",
+                    iconUrl = skill.optString("skillicon"),
+                    subtitle = "Tier ${d.optString("gifttiers", "—")}",
+                    description = stripMarkup(skill.optString("skilldesc").ifBlank { skill.optString("skilldescemblem") })
+                ))
+            }
+            if (entries.isEmpty()) throw IllegalStateException("The academy catalog returned no entries")
+            entries.distinctBy { "${it.category}:${it.id}" }.sortedWith(compareBy({ it.category }, { it.name }))
+        }
+    }
+
+    // ------------------------------------------------------------- esports
+
+    /**
+     * Fetches a league's published schedule and standings. These are public league
+     * records served by Rone Arena; match scores remain null until the league publishes them.
+     */
+    suspend fun fetchEsportsOverview(league: String, forceRefresh: Boolean = false): Result<EsportsOverview> = runCatching {
+        val code = league.lowercase(Locale.US).takeIf { it in setOf("id", "ph", "my", "kh") }
+            ?: throw IllegalArgumentException("Unsupported league")
+        coroutineScope {
+            val scheduleD = async { getJson("/esports/$code/schedule?lang=en", forceNetwork = forceRefresh) }
+            val standingsD = async { getJson("/esports/$code/standings", forceNetwork = forceRefresh) }
+            val schedule = scheduleD.await()
+            val standingsJson = standingsD.await()
+            val scheduleData = schedule.optJSONObject("data") ?: schedule
+            val matches = ArrayList<EsportsMatch>()
+            val weeks = scheduleData.optJSONArray("weeks")
+            if (weeks != null) {
+                for (wi in 0 until weeks.length()) {
+                    val week = weeks.optJSONObject(wi) ?: continue
+                    val days = week.optJSONArray("days") ?: continue
+                    for (di in 0 until days.length()) {
+                        val day = days.optJSONObject(di) ?: continue
+                        val dayLabel = day.optString("label", "Week ${week.optInt("week", wi + 1)}")
+                        val dayMatches = day.optJSONArray("matches") ?: continue
+                        for (mi in 0 until dayMatches.length()) {
+                            val m = dayMatches.optJSONObject(mi) ?: continue
+                            val t1 = m.optJSONObject("team1") ?: JSONObject()
+                            val t2 = m.optJSONObject("team2") ?: JSONObject()
+                            matches.add(EsportsMatch(
+                                league = code.uppercase(Locale.US), dateLabel = dayLabel,
+                                startAt = m.optString("start_at"), localTime = m.optString("local_time"),
+                                team1 = t1.optString("name", "TBD"), team2 = t2.optString("name", "TBD"),
+                                score1 = if (m.isNull("score1")) null else m.optInt("score1"),
+                                score2 = if (m.isNull("score2")) null else m.optInt("score2"),
+                                bestOf = m.optInt("best_of", 3), status = m.optString("status", "scheduled"),
+                                round = m.optString("round")
+                            ))
+                        }
+                    }
+                }
+            }
+            val standingsData = standingsJson.optJSONObject("data") ?: standingsJson
+            val rows = standingsData.optJSONArray("standings") ?: standingsData.optJSONArray("records")
+            val standings = ArrayList<EsportsStanding>()
+            if (rows != null) for (i in 0 until rows.length()) {
+                val row = rows.optJSONObject(i) ?: continue
+                val team = row.optJSONObject("team") ?: JSONObject()
+                val matchWl = row.optJSONObject("match_wl") ?: JSONObject()
+                val gameWl = row.optJSONObject("game_wl") ?: JSONObject()
+                val name = team.optString("name").ifBlank { row.optString("name") }
+                if (name.isBlank()) continue
+                standings.add(EsportsStanding(
+                    rank = row.optInt("rank", i + 1), teamName = name,
+                    fullName = team.optString("full_name", name), matchPoints = row.optInt("match_point"),
+                    wins = matchWl.optInt("win"), losses = matchWl.optInt("lose"),
+                    netGameWins = row.optInt("net_game_win"),
+                    gamesWon = gameWl.optInt("win"), gamesLost = gameWl.optInt("lose")
+                ))
+            }
+            if (matches.isEmpty() && standings.isEmpty()) {
+                throw IllegalStateException("No published schedule or standings are available for ${code.uppercase(Locale.US)} right now")
+            }
+            EsportsOverview(code.uppercase(Locale.US), matches, standings)
+        }
     }
 
     // -------------------------------------------------------------- detail

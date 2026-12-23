@@ -1,0 +1,26 @@
+MOBA COMPANION — ACADEMY UPDATE
+
+Added in this update:
+1. Academy item encyclopedia using expanded item descriptions, item categories, stat tips and icons.
+2. Emblem talent catalog with tier, icon and skill descriptions.
+3. Battle spell catalog with icons, short labels and descriptions.
+4. Search within the selected catalog category.
+5. Automatic catalog load on opening the Meta tab and manual refresh.
+6. Catalog requests reuse existing Rone Arena mirrors, rate limiting, disk cache and offline stale-cache behavior.
+
+Already present and preserved:
+- Hero rank filters and tier list.
+- Win, pick and ban rates.
+- Hero roles and lanes.
+- Hero counters and teammate compatibility.
+- Lane-based recommended builds, emblem and spell suggestions.
+- Rule-based counter-build suggestions.
+- Existing collection, cards, packs, quests, profile, cloud and trading features.
+
+Not included in this update:
+- A new esports schedule/results screen.
+- A separate historical trend chart and skill-combo explorer.
+These remain possible follow-up additions; this update does not pretend those screens are already implemented.
+
+Source: Rone Arena public API documentation — https://arena.rone.dev/docs/academy
+Rone Arena is community-maintained and unofficial. Data may lag behind live game patches.
