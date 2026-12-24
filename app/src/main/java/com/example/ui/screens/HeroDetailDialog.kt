@@ -247,8 +247,9 @@ private enum class MatchupTab(val label: String, val caption: String, val empty:
 private fun MatchupTabs(detail: HeroMetaDetail) {
     val palette = CollectorTheme.colors
     var tab by rememberSaveable(detail.heroStats.heroId) { mutableStateOf(MatchupTab.COUNTERS) }
+    val crimson = StudioCrimson
     fun accentOf(t: MatchupTab) = when (t) {
-        MatchupTab.COUNTERS -> StudioCrimson
+        MatchupTab.COUNTERS -> crimson
         MatchupTab.STRONG -> RarityUncommon
         MatchupTab.SYNERGY -> palette.accentPrimary
     }
