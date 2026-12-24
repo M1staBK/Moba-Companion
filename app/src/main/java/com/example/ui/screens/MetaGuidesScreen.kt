@@ -103,7 +103,15 @@ fun MetaGuidesScreen(
     var guideSection by rememberSaveable { mutableStateOf(GuideSection.BUILDS) }
     var buildQuery by rememberSaveable { mutableStateOf("") }
     var skillHeroId by rememberSaveable { mutableStateOf("") }
-    val openHero: (MetaHeroStats) -> Unit = { onButtonClickSfx(); onOpenHeroDetail(it) }
+    // Set while a build is open, so the loaded hero shows as a build page instead of the meta stats.
+    var buildHeroId by rememberSaveable { mutableStateOf("") }
+    val openHero: (MetaHeroStats) -> Unit = { onButtonClickSfx(); buildHeroId = ""; onOpenHeroDetail(it) }
+    val openBuild: (MetaHeroStats) -> Unit = { hero ->
+        onButtonClickSfx()
+        buildHeroId = hero.heroId
+        onOpenHeroDetail(hero)
+        onLoadSkillCombos(hero.heroId, false)
+    }
 
     // The header and tabs stay put; only the content of the chosen tab scrolls.
     Column(
@@ -206,7 +214,7 @@ fun MetaGuidesScreen(
                     skillHeroId = skillHeroId,
                     onSelectSkillHero = { skillHeroId = it },
                     onRetryHeroes = onRefreshMeta,
-                    onOpenHero = openHero,
+                    onOpenHero = openBuild,
                     onLoadAcademyCatalog = onLoadAcademyCatalog,
                     onLoadHeroBuild = onLoadHeroBuild,
                     onLoadSkillCombos = onLoadSkillCombos,
@@ -216,7 +224,23 @@ fun MetaGuidesScreen(
         }
     }
 
-    if (metaState.selectedHeroDetail != null || metaState.isLoadingDetail || metaState.detailError != null) {
+    val buildHero = metaState.heroes.firstOrNull { it.heroId == buildHeroId }
+    if (buildHero != null) {
+        HeroBuildPage(
+            hero = buildHero,
+            detail = metaState.selectedHeroDetail?.takeIf { it.heroStats.heroId == buildHero.heroId },
+            isLoadingDetail = metaState.isLoadingDetail,
+            detailError = metaState.detailError,
+            combos = metaState.skillCombos[buildHero.heroId],
+            onRetryDetail = { onOpenHeroDetail(buildHero) },
+            onRetryCombos = { onLoadSkillCombos(buildHero.heroId, true) },
+            onDismiss = {
+                onButtonClickSfx()
+                buildHeroId = ""
+                onDismissHeroDetail()
+            }
+        )
+    } else if (metaState.selectedHeroDetail != null || metaState.isLoadingDetail || metaState.detailError != null) {
         HeroDetailGuideDialog(
             detail = metaState.selectedHeroDetail,
             isLoading = metaState.isLoadingDetail,

@@ -25,7 +25,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.CircularProgressIndicator
@@ -36,6 +35,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -188,90 +193,12 @@ internal fun HeroDetailGuideDialog(
                         }
                     }
 
-                    // Counters & Matchups
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Shield,
-                                contentDescription = null,
-                                tint = StudioCrimson,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "HERO COUNTERS & MATCHUPS",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.ink
-                            )
-                        }
-
-                        if (detail.counteredBy.isEmpty() && detail.strongAgainst.isEmpty() && detail.synergies.isEmpty()) {
-                            Text(
-                                text = errorMessage
-                                    ?: "No matchup records returned yet for ${hero.heroName} from arena.rone.dev.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.muted
-                            )
-                        } else {
-                            if (detail.counteredBy.isNotEmpty()) {
-                                MatchupGroupCard(
-                                    title = "Countered By (Hard Matchups)",
-                                    accent = StudioCrimson,
-                                    items = detail.counteredBy
-                                )
-                            }
-                            if (detail.strongAgainst.isNotEmpty()) {
-                                MatchupGroupCard(
-                                    title = "Strong Against",
-                                    accent = RarityUncommon,
-                                    items = detail.strongAgainst
-                                )
-                            }
-                            if (detail.synergies.isNotEmpty()) {
-                                MatchupGroupCard(
-                                    title = "Best Teammate Synergies",
-                                    accent = palette.accentPrimary,
-                                    items = detail.synergies
-                                )
-                            }
-                        }
-                    }
-
-                    // Counter build (rule based) and Moonton's own matchup notes
-                    detail.counterBuild?.let { plan -> CounterBuildSection(plan = plan) }
-                    if (detail.officialNotes.isNotEmpty()) {
-                        OfficialNotesSection(notes = detail.officialNotes)
-                    }
-
-                    // Build Guides
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(
-                                imageVector = Icons.Default.Build,
-                                contentDescription = null,
-                                tint = palette.accentPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "RECOMMENDED BUILD GUIDES",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.ink
-                            )
-                        }
-
-                        if (detail.buildGuides.isEmpty()) {
-                            Text(
-                                text = "No item build guide returned by arena.rone.dev for ${hero.heroName}.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = palette.muted
-                            )
-                        } else {
-                            detail.buildGuides.forEach { guide ->
-                                BuildGuideCard(guide = guide)
-                            }
-                        }
-                    }
+                    MatchupTabs(detail = detail)
+                }
+            } else {
+                Column(Modifier.fillMaxWidth().padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    StatusBlock(false, errorMessage ?: "Could not load this hero.")
+                    Button(onClick = onDismiss, modifier = Modifier.align(Alignment.CenterHorizontally)) { Text("Close") }
                 }
             }
         }
@@ -310,70 +237,95 @@ private fun StatRateBar(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+private enum class MatchupTab(val label: String, val caption: String, val empty: String) {
+    COUNTERS("Counters", "Hard matchups for this hero", "No counters returned yet."),
+    STRONG("Strong vs", "Heroes this hero does well against", "No strong matchups returned yet."),
+    SYNERGY("Synergy", "Best teammates", "No synergies returned yet.")
+}
+
 @Composable
-private fun MatchupGroupCard(
-    title: String,
-    accent: Color,
-    items: List<HeroCounterMatchup>
-) {
+private fun MatchupTabs(detail: HeroMetaDetail) {
+    val palette = CollectorTheme.colors
+    var tab by rememberSaveable(detail.heroStats.heroId) { mutableStateOf(MatchupTab.COUNTERS) }
+    fun accentOf(t: MatchupTab) = when (t) {
+        MatchupTab.COUNTERS -> StudioCrimson
+        MatchupTab.STRONG -> RarityUncommon
+        MatchupTab.SYNERGY -> palette.accentPrimary
+    }
+    val accent = accentOf(tab)
+    val items = when (tab) {
+        MatchupTab.COUNTERS -> detail.counteredBy
+        MatchupTab.STRONG -> detail.strongAgainst
+        MatchupTab.SYNERGY -> detail.synergies
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Surface(
+            color = palette.frostSurface,
+            shape = RoundedCornerShape(50),
+            border = BorderStroke(1.dp, palette.border),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(Modifier.padding(4.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                MatchupTab.entries.forEach { entry ->
+                    val selected = entry == tab
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (selected) accentOf(entry).copy(alpha = 0.18f) else Color.Transparent)
+                            .selectable(selected = selected, role = Role.Tab) { tab = entry }
+                            .testTag("matchup_tab_${entry.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = entry.label,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                            color = if (selected) accentOf(entry) else palette.muted,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
+        Text(tab.caption, style = MaterialTheme.typography.labelSmall, color = palette.muted)
+        if (items.isEmpty()) {
+            StatusBlock(false, tab.empty)
+        } else {
+            items.forEach { MatchupRow(it, accent) }
+        }
+    }
+}
+
+@Composable
+private fun MatchupRow(m: HeroCounterMatchup, accent: Color) {
     val palette = CollectorTheme.colors
     Surface(
         color = palette.frostSurface,
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.35f)),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier.padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = accent
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items.forEach { m ->
-                    Surface(
-                        color = palette.cardSurface,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, palette.border)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            if (m.iconUrl.isNotBlank()) {
-                                AsyncImage(
-                                    model = rememberMlbbSquareImageRequest(m.iconUrl),
-                                    contentDescription = m.heroName,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier
-                                        .size(22.dp)
-                                        .clip(CircleShape)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                            }
-                            Text(
-                                text = m.heroName,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.ink
-                            )
-                            if (m.winRatePct > 0.0) {
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text(
-                                    text = "%.1f%%".format(m.winRatePct) +
-                                        if (m.deltaWinRatePct != 0.0) " (%+.1f)".format(m.deltaWinRatePct) else "",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = accent
-                                )
-                            }
-                        }
-                    }
+            GameIcon(m.iconUrl, m.heroName, Modifier.size(40.dp), CircleShape)
+            Column(Modifier.weight(1f)) {
+                Text(m.heroName, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = palette.ink)
+                if (m.winRatePct > 0.0) {
+                    Text("%.1f%% win rate".format(m.winRatePct), style = MaterialTheme.typography.labelSmall, color = palette.muted)
+                }
+            }
+            if (m.deltaWinRatePct != 0.0) {
+                Surface(color = accent.copy(alpha = 0.14f), shape = RoundedCornerShape(8.dp)) {
+                    Text(
+                        "%+.1f".format(m.deltaWinRatePct),
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                        color = accent,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
                 }
             }
         }
@@ -382,7 +334,7 @@ private fun MatchupGroupCard(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun BuildGuideCard(guide: HeroBuildGuide) {
+internal fun BuildGuideCard(guide: HeroBuildGuide) {
     val palette = CollectorTheme.colors
     Surface(
         color = palette.frostSurface,
@@ -474,7 +426,7 @@ internal fun tierBadgeColor(grade: MetaTierGrade): Color = when (grade) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun CounterBuildSection(plan: CounterBuildPlan) {
+internal fun CounterBuildSection(plan: CounterBuildPlan) {
     val palette = CollectorTheme.colors
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -577,7 +529,7 @@ private fun CounterBuildSection(plan: CounterBuildPlan) {
 }
 
 @Composable
-private fun OfficialNotesSection(notes: List<Pair<String, String>>) {
+internal fun OfficialNotesSection(notes: List<Pair<String, String>>) {
     val palette = CollectorTheme.colors
     Surface(
         color = palette.frostSurface,

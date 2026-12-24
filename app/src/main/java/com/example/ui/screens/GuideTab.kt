@@ -351,7 +351,7 @@ private fun SkillGuide(
 }
 
 @Composable
-private fun ComboCard(combo: SkillCombo) {
+internal fun ComboCard(combo: SkillCombo) {
     val palette = CollectorTheme.colors
     Surface(
         color = palette.cardSurface,
