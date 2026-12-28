@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -74,7 +75,8 @@ val MetaHeroStats.buildKey: String get() = "$rankTier:$heroId"
 internal enum class MetaTab(val label: String, val icon: ImageVector) {
     ESPORT("Esport", Icons.Default.EmojiEvents),
     META("Meta", Icons.Default.BarChart),
-    GUIDE("Guide", Icons.Default.MenuBook)
+    GUIDE("Guide", Icons.Default.MenuBook),
+    TEAM("Team", Icons.Default.Groups)
 }
 
 internal enum class GuideSection(val label: String) {
@@ -189,6 +191,7 @@ fun MetaGuidesScreen(
 
         Box(Modifier.weight(1f)) {
             when (tab) {
+                MetaTab.TEAM -> TeamBuilderTab(metaState.heroes)
                 MetaTab.ESPORT -> EsportTab(
                     overview = metaState.esportsOverview,
                     isLoading = metaState.isLoadingEsports,

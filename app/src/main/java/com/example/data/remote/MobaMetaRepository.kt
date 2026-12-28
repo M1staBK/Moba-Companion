@@ -667,6 +667,20 @@ class MobaMetaRepository(
         }
     }
 
+    /** Every listed counter and teammate for one hero, for the Team Builder. */
+    suspend fun fetchHeroNode(hero: MetaHeroStats): Result<com.example.model.HeroNode> = runCatching {
+        val id = hero.heroId.toIntOrNull() ?: throw IllegalStateException("Unknown hero")
+        val rank = MetaRankFilter.entries.firstOrNull { it.label == hero.rankTier }?.apiParam ?: "all"
+        suspend fun deltas(kind: String): Map<String, Double> =
+            getJson("/heroes/$id/$kind?days=7&rank=$rank&size=1&index=1&lang=en")
+                .records().firstOrNull()?.optJSONObject("data")?.optJSONArray("sub_hero").objects()
+                .associate { it.optInt("heroid").toString() to it.optDouble("increase_win_rate", 0.0) * 100.0 }
+        com.example.model.HeroNode(
+            hero.heroId, hero.heroName, hero.lane.split(" / ").toSet(),
+            hero.winRatePct, hero.pickRatePct, deltas("counters"), deltas("compatibility")
+        )
+    }
+
     suspend fun fetchHeroMetaDetail(
         hero: MetaHeroStats,
         @Suppress("UNUSED_PARAMETER") catalog: List<SkinCatalogItem>
