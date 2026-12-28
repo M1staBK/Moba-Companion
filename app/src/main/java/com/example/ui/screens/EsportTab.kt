@@ -81,7 +81,7 @@ internal fun EsportTab(
                     }
                     else -> {
                         val matches = if (view == "Results") results else upcoming
-                        items(matches) { MatchCard(it) }
+                        items(matches) { MatchDetail(it) { MatchCard(it) } }
                         if (matches.isEmpty()) item {
                             StatusBlock(false, if (view == "Results") "No results published yet." else "No upcoming matches scheduled.")
                         }

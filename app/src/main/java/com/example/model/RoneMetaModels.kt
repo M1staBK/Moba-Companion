@@ -137,7 +137,8 @@ data class EsportsMatch(
     val score2: Int? = null,
     val bestOf: Int = 3,
     val status: String = "scheduled",
-    val round: String = ""
+    val round: String = "",
+    val matchId: String = ""
 )
 
 data class EsportsStanding(

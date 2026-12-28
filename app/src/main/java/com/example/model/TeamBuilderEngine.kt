@@ -16,11 +16,11 @@ object TeamBuilderEngine {
     fun best(
         all: List<HeroNode>, lanes: List<String>,
         enemies: Set<String> = emptySet(), bans: Set<String> = emptySet(),
-        results: Int = 5, poolPerLane: Int = 15
+        results: Int = 5, locked: List<String> = emptyList(), poolPerLane: Int = 15
     ): List<TeamPick> {
         if (lanes.isEmpty()) return emptyList()
         val byId = all.associateBy { it.id }
-        val free = all.filter { it.id !in bans && it.id !in enemies }
+        val free = all.filter { it.id !in bans && it.id !in enemies && it.id !in locked }
 
         // Pull rarely picked heroes toward 50% so small samples don't top the list
         fun strength(h: HeroNode) = (h.winRate - 50.0) * h.pickRate / (h.pickRate + 0.5)
@@ -40,7 +40,8 @@ object TeamBuilderEngine {
                 .take(poolPerLane)
         }
         val top = ArrayList<TeamPick>()
-        val team = ArrayList<HeroNode>()
+        val fixed = locked.mapNotNull { byId[it] }
+        val team = ArrayList(fixed)
 
         fun evaluate() {
             var synergy = 0.0
@@ -58,7 +59,7 @@ object TeamBuilderEngine {
             val pairs = (n * (n - 1) / 2).coerceAtLeast(1)
             val score = team.sumOf { strength(it) } / n + 0.8 * synergy / pairs - 0.6 * teamRisk
             if (top.size == results && score <= top.last().score) return
-            top.add(TeamPick(lanes.zip(team.toList()), score,
+            top.add(TeamPick(fixed.map { "Picked" to it } + lanes.zip(team.drop(fixed.size)), score,
                 team.sumOf { it.winRate } / n, synergy / pairs, teamRisk))
             top.sortByDescending { it.score }
             if (top.size > results) top.removeAt(top.lastIndex)

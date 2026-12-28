@@ -478,7 +478,7 @@ class MobaMetaRepository(
                                 score1 = if (m.isNull("score1")) null else m.optInt("score1"),
                                 score2 = if (m.isNull("score2")) null else m.optInt("score2"),
                                 bestOf = m.optInt("best_of", 3), status = m.optString("status", "scheduled"),
-                                round = m.optString("round")
+                                round = m.optString("round"), matchId = if (m.isNull("match_id")) "" else m.optString("match_id")
                             ))
                         }
                     }
@@ -679,6 +679,11 @@ class MobaMetaRepository(
             hero.heroId, hero.heroName, hero.lane.split(" / ").toSet(),
             hero.winRatePct, hero.pickRatePct, deltas("counters"), deltas("compatibility")
         )
+    }
+
+    /** Raw published details of one pro match: games, players, heroes and items. */
+    suspend fun fetchMatchJson(league: String, matchId: String): Result<org.json.JSONObject> = runCatching {
+        getJson("/esports/${league.lowercase(Locale.US)}/matches/$matchId")
     }
 
     suspend fun fetchHeroMetaDetail(
