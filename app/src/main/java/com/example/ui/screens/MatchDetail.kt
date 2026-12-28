@@ -19,19 +19,19 @@ import com.example.ui.theme.CollectorTheme
 import org.json.JSONArray
 import org.json.JSONObject
 
-private fun JSONObject.names() = keys().asSequence().toList()
+private fun JSONObject.fieldNames() = keys().asSequence().toList()
 
 /** Every object that has its own "hero" field is treated as one player's line. */
 private fun players(v: Any?): List<JSONObject> = when (v) {
-    is JSONObject -> if (v.names().any { it.contains("hero", true) && !it.equals("heroes", true) }) listOf(v)
-        else v.names().flatMap { players(v.opt(it)) }
+    is JSONObject -> if (v.fieldNames().any { it.contains("hero", true) && !it.equals("heroes", true) }) listOf(v)
+        else v.fieldNames().flatMap { players(v.opt(it)) }
     is JSONArray -> (0 until v.length()).flatMap { players(v.opt(it)) }
     else -> emptyList()
 }
 
 private fun images(v: Any?): List<String> = when (v) {
     is String -> if (v.startsWith("http")) listOf(v) else emptyList()
-    is JSONObject -> v.names().flatMap { images(v.opt(it)) }
+    is JSONObject -> v.fieldNames().flatMap { images(v.opt(it)) }
     is JSONArray -> (0 until v.length()).flatMap { images(v.opt(it)) }
     else -> emptyList()
 }
@@ -73,15 +73,15 @@ internal fun MatchDetail(match: EsportsMatch, card: @Composable () -> Unit) {
                     games(root).forEachIndexed { index, game ->
                         item { Text("GAME ${index + 1}", color = palette.accentPrimary) }
                         items(players(game)) { p ->
-                            val heroKey = p.names().first { it.contains("hero", true) }
-                            val itemKeys = p.names().filter { it.contains("item", true) || it.contains("equip", true) }
+                            val heroKey = p.fieldNames().first { it.contains("hero", true) }
+                            val itemKeys = p.fieldNames().filter { it.contains("item", true) || it.contains("equip", true) }
                             Column {
                                 Row {
                                     GameIcon(images(p.opt(heroKey)).firstOrNull().orEmpty(), label(p.opt(heroKey)),
                                         Modifier.size(44.dp), CircleShape)
                                     Spacer(Modifier.width(8.dp))
                                     // Show whatever player stats the league publishes
-                                    Text((listOf(label(p.opt(heroKey))) + p.names()
+                                    Text((listOf(label(p.opt(heroKey))) + p.fieldNames()
                                         .filter { it != heroKey && it !in itemKeys }
                                         .mapNotNull { k -> label(p.opt(k)).takeIf { it.isNotBlank() }?.let { "$k $it" } })
                                         .joinToString(" · "), color = palette.ink, style = MaterialTheme.typography.labelMedium)
