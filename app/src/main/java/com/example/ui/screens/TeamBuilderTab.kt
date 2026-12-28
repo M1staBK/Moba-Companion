@@ -28,6 +28,62 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** One line of advice. slot says where a tap puts the hero: "b" = ban, or an ally lane slot like "a2". */
+private data class Tip(val section: String, val heroId: String, val reason: String, val slot: String?)
+
+private fun coach(
+    heroes: List<MetaHeroStats>, nodes: Map<String, HeroNode>, lanes: List<String>,
+    allies: Set<String>, enemies: Set<String>, bans: Set<String>
+): List<Tip> {
+    val byId = heroes.associateBy { it.heroId }
+    val free = heroes.filter { it.heroId !in allies && it.heroId !in enemies && it.heroId !in bans }
+    fun name(id: String) = byId[id]?.heroName ?: "Hero $id"
+    fun laneSlot(h: MetaHeroStats) = lanes.firstOrNull { h.lane.contains(it, true) }?.let { "a${LaneOrder.indexOf(it)}" }
+    val tips = ArrayList<Tip>()
+
+    // Threats already on the board
+    enemies.forEach { e ->
+        allies.forEach { a ->
+            val d = nodes[a]?.counters?.get(e) ?: 0.0
+            if (d > 0) tips.add(Tip("Watch out", e, "counters your ${name(a)} (+%.1f)".format(d), null))
+        }
+    }
+
+    // Bans: strong and contested heroes, plus anything that counters your picks
+    fun danger(h: MetaHeroStats) = allies.sumOf { (nodes[it]?.counters?.get(h.heroId) ?: 0.0).coerceAtLeast(0.0) }
+    free.sortedByDescending { (it.winRatePct - 50) + it.banRatePct * 0.15 + it.pickRatePct * 0.3 + danger(it) }
+        .take(5).forEach {
+            val extra = if (danger(it) > 0) " · counters your team" else ""
+            tips.add(Tip("Suggested bans", it.heroId,
+                "win %.1f%% · banned %.0f%%".format(it.winRatePct, it.banRatePct) + extra, "b"))
+        }
+
+    // Counter picks for each enemy
+    enemies.forEach { e ->
+        nodes[e]?.counters.orEmpty().entries
+            .filter { c -> c.value > 0 && free.any { it.heroId == c.key } }
+            .sortedByDescending { it.value }.take(3)
+            .forEach { c ->
+                tips.add(Tip("Counters to ${name(e)}", c.key, "+%.1f win rate against them".format(c.value),
+                    byId[c.key]?.let { laneSlot(it) }))
+            }
+    }
+
+    // Best single heroes for each empty lane
+    lanes.forEach { lane ->
+        fun edge(h: MetaHeroStats) = enemies.sumOf { nodes[it]?.counters?.get(h.heroId) ?: 0.0 }
+        fun risk(h: MetaHeroStats) = enemies.sumOf { nodes[h.heroId]?.counters?.get(it) ?: 0.0 }
+        free.filter { it.lane.contains(lane, true) }
+            .sortedByDescending { (it.winRatePct - 50) + edge(it) - risk(it) }
+            .take(3).forEach {
+                tips.add(Tip("$lane picks", it.heroId,
+                    "win %.1f%% · vs enemy %+.1f".format(it.winRatePct, edge(it) - risk(it)),
+                    "a${LaneOrder.indexOf(lane)}"))
+            }
+    }
+    return tips
+}
+
 private val BlueSide = Color(0xFF2F6BD8)
 private val RedSide = Color(0xFFD83A52)
 private val LaneOrder = listOf("EXP", "Gold", "Mid", "Roam", "Jungle")
@@ -46,6 +102,7 @@ internal fun TeamBuilderTab(heroes: List<MetaHeroStats>) {
     var teams by remember(heroes) { mutableStateOf(listOf<TeamPick>()) }
     var status by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var tips by remember(heroes) { mutableStateOf(listOf<Tip>()) }
     var show by remember { mutableStateOf(false) }
     val cache = remember(heroes) { mutableMapOf<String, HeroNode>() }
 
@@ -67,7 +124,7 @@ internal fun TeamBuilderTab(heroes: List<MetaHeroStats>) {
         val bans = ids('b') + ids('r')
         busy = true
         scope.launch {
-            val wanted = heroes.filter { h -> h.heroId in allies || lanes.any { h.lane.contains(it, true) } }
+            val wanted = heroes.filter { h -> h.heroId in allies || h.heroId in enemies || lanes.any { h.lane.contains(it, true) } }
             var failed = 0
             wanted.forEachIndexed { i, h ->
                 status = "Loading ${i + 1}/${wanted.size}"
@@ -83,10 +140,10 @@ internal fun TeamBuilderTab(heroes: List<MetaHeroStats>) {
                 TeamBuilderEngine.best(all, lanes, enemies, bans, locked = allies.toList(),
                     poolPerLane = if (lanes.size >= 4) 10 else 15)
             }
+            tips = coach(heroes, cache, lanes, allies, enemies, bans)
             status = when {
                 failed > 0 -> "$failed heroes couldn't load and were left out"
-                teams.isEmpty() -> "No combination found"
-                else -> "Best picks, strongest first"
+                else -> "Your draft advice. Tap a hero to use it."
             }
             busy = false
             show = true
@@ -174,10 +231,10 @@ internal fun TeamBuilderTab(heroes: List<MetaHeroStats>) {
         Bans("r", "RED BANS", RedSide)
         Button(
             onClick = { suggest() },
-            enabled = !busy && heroes.isNotEmpty() && ids('a').size < 5,
+            enabled = !busy && heroes.isNotEmpty(),
             modifier = Modifier.fillMaxWidth().height(48.dp),
             colors = ButtonDefaults.buttonColors(containerColor = palette.buttonPrimary, contentColor = onButtonColor())
-        ) { Text(if (busy) status else "Suggest picks", fontWeight = FontWeight.Bold) }
+        ) { Text(if (busy) status else "Suggest everything", fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(2.dp))
     }
 
@@ -203,6 +260,26 @@ internal fun TeamBuilderTab(heroes: List<MetaHeroStats>) {
         Surface(color = palette.cardSurface, shape = RoundedCornerShape(20.dp)) {
             LazyColumn(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 item { Text(status, color = palette.ink, fontWeight = FontWeight.Bold) }
+                itemsIndexed(tips) { i, tip ->
+                    val h = heroes.firstOrNull { it.heroId == tip.heroId }
+                    if (i == 0 || tips[i - 1].section != tip.section)
+                        Text(tip.section, color = palette.accentPrimary, fontWeight = FontWeight.Black)
+                    Row(Modifier.fillMaxWidth().clickable(enabled = tip.slot != null) {
+                        val key = if (tip.slot == "b") (0..4).map { "b$it" }.firstOrNull { it !in slots } else tip.slot
+                        if (key != null && tip.heroId !in slots.values) slots = slots + (key to tip.heroId)
+                        show = false
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                        GameIcon(h?.iconUrl.orEmpty(), h?.heroName.orEmpty(), Modifier.size(40.dp), CircleShape)
+                        Spacer(Modifier.width(8.dp))
+                        Column {
+                            Text(h?.heroName ?: "Hero", color = palette.ink, fontWeight = FontWeight.Bold)
+                            Text(tip.reason, color = palette.muted, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                }
+                if (teams.isNotEmpty()) item {
+                    Text("Best team combos", color = palette.accentPrimary, fontWeight = FontWeight.Black)
+                }
                 items(teams) { team ->
                     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(palette.frostSurface)
                         .clickable {
